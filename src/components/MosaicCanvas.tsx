@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { getStitcherAPI } from '../utils/api';
 import type {
   FirePolygon,
@@ -30,6 +30,8 @@ export default function MosaicCanvas(props: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mosaicCanvasRef = useRef<HTMLCanvasElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement>(null);
+  const imageDataRef = useRef<ImageData | null>(null);
+  const pixelBufferRef = useRef<ArrayBuffer | null>(null);
   const [mosaicSize, setMosaicSize] = useState({ w: 0, h: 0 });
   const [viewport, setViewport] = useState({ scale: 1, offsetX: 0, offsetY: 0 });
   const [isPanning, setIsPanning] = useState(false);
@@ -37,11 +39,96 @@ export default function MosaicCanvas(props: Props) {
   const [polyPoints, setPolyPoints] = useState<Point[]>([]);
   const [cursorPixel, setCursorPixel] = useState<{ x: number; y: number; rgba: [number, number, number, number] } | null>(null);
 
-  useEffect(() => {
+  const rafIdRef = useRef<number | null>(null);
+  const pendingRenderRef = useRef(false);
+  const lastRenderTimeRef = useRef(0);
+  const minFrameIntervalRef = useRef(60);
+
+  const colormapStops = useMemo(() => {
+    const stops: Record<ColormapName, Array<[number, [number, number, number]]>> = {
+      iron: [
+        [0.00, [0, 0, 0]],
+        [0.15, [40, 0, 40]],
+        [0.30, [120, 0, 80]],
+        [0.50, [200, 60, 0]],
+        [0.75, [255, 180, 0]],
+        [1.00, [255, 255, 220]],
+      ],
+      hot: [
+        [0.00, [0, 0, 0]],
+        [0.30, [180, 0, 0]],
+        [0.55, [255, 120, 0]],
+        [0.80, [255, 255, 0]],
+        [1.00, [255, 255, 255]],
+      ],
+      inferno: [
+        [0.00, [0, 0, 4]],
+        [0.15, [31, 12, 72]],
+        [0.30, [85, 15, 109]],
+        [0.45, [136, 34, 106]],
+        [0.60, [186, 54, 85]],
+        [0.80, [227, 89, 51]],
+        [1.00, [252, 255, 164]],
+      ],
+      jet: [
+        [0.00, [0, 0, 128]],
+        [0.125, [0, 0, 255]],
+        [0.25, [0, 128, 255]],
+        [0.375, [0, 255, 255]],
+        [0.50, [0, 255, 128]],
+        [0.625, [0, 255, 0]],
+        [0.75, [128, 255, 0]],
+        [0.875, [255, 255, 0]],
+        [1.00, [255, 0, 0]],
+      ],
+      gray: [
+        [0.0, [0, 0, 0]],
+        [1.0, [255, 255, 255]],
+      ],
+    };
+    return stops[colormap] || stops.iron;
+  }, [colormap]);
+
+  const estimateTemperatureFromColor = useCallback((r: number, g: number, b: number): number => {
+    const arr = colormapStops;
+    let bestT = 0.5;
+    let bestDist = Infinity;
+    for (let i = 0; i < arr.length; i++) {
+      const [t, [cr, cg, cb]] = arr[i];
+      const dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestT = t;
+      }
+    }
+    return tempRange[0] + bestT * (tempRange[1] - tempRange[0]);
+  }, [colormapStops, tempRange]);
+
+  const scheduleRender = useCallback(() => {
+    if (pendingRenderRef.current) return;
+    pendingRenderRef.current = true;
+
+    const doRender = () => {
+      pendingRenderRef.current = false;
+
+      const now = performance.now();
+      const elapsed = now - lastRenderTimeRef.current;
+      if (elapsed < minFrameIntervalRef.current) {
+        rafIdRef.current = requestAnimationFrame(doRender);
+        return;
+      }
+      lastRenderTimeRef.current = now;
+      renderMosaic();
+    };
+
+    rafIdRef.current = requestAnimationFrame(doRender);
+  }, []);
+
+  const renderMosaic = useCallback(() => {
     if (sessionId === null) return;
     const canvas = mosaicCanvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) return;
 
     const api = getStitcherAPI();
@@ -51,14 +138,61 @@ export default function MosaicCanvas(props: Props) {
       return;
     }
 
-    setMosaicSize({ w: img.width, h: img.height });
-    canvas.width = img.width;
-    canvas.height = img.height;
+    const sizeChanged = canvas.width !== img.width || canvas.height !== img.height;
+    if (sizeChanged) {
+      canvas.width = img.width;
+      canvas.height = img.height;
+      setMosaicSize({ w: img.width, h: img.height });
+    }
 
-    const clamped = new Uint8ClampedArray(img.data.buffer, img.data.byteOffset, img.data.byteLength);
-    const imageData = new ImageData(clamped, img.width, img.height);
-    ctx.putImageData(imageData, 0, 0);
-  }, [sessionId, mosaicVersion, colormap]);
+    const totalPixels = img.width * img.height;
+    const neededBytes = totalPixels * 4;
+
+    if (!imageDataRef.current || sizeChanged) {
+      if (pixelBufferRef.current && pixelBufferRef.current.byteLength >= neededBytes) {
+        const clamped = new Uint8ClampedArray(pixelBufferRef.current, 0, neededBytes);
+        imageDataRef.current = new ImageData(clamped, img.width, img.height);
+      } else {
+        pixelBufferRef.current = new ArrayBuffer(neededBytes);
+        const clamped = new Uint8ClampedArray(pixelBufferRef.current);
+        imageDataRef.current = new ImageData(clamped, img.width, img.height);
+      }
+    }
+
+    const dst = imageDataRef.current.data;
+    const src = img.data;
+    const len = Math.min(dst.length, src.length);
+    for (let i = 0; i < len; i++) {
+      dst[i] = src[i];
+    }
+
+    ctx.putImageData(imageDataRef.current, 0, 0);
+
+    const megaPixels = (img.width * img.height) / 1000000;
+    if (megaPixels > 16) {
+      minFrameIntervalRef.current = 200;
+    } else if (megaPixels > 8) {
+      minFrameIntervalRef.current = 120;
+    } else if (megaPixels > 4) {
+      minFrameIntervalRef.current = 80;
+    } else {
+      minFrameIntervalRef.current = 40;
+    }
+  }, [sessionId, colormap]);
+
+  useEffect(() => {
+    if (sessionId === null) return;
+    scheduleRender();
+  }, [sessionId, mosaicVersion, colormap, scheduleRender]);
+
+  useEffect(() => {
+    return () => {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (mosaicSize.w === 0 || mosaicSize.h === 0) return;
@@ -78,9 +212,16 @@ export default function MosaicCanvas(props: Props) {
     const overlay = overlayCanvasRef.current;
     const container = containerRef.current;
     if (!overlay || !container) return;
-    const rect = container.getBoundingClientRect();
-    overlay.width = rect.width;
-    overlay.height = rect.height;
+    const resize = () => {
+      const rect = container.getBoundingClientRect();
+      overlay.width = rect.width;
+      overlay.height = rect.height;
+      drawOverlay();
+    };
+    resize();
+    const ro = new ResizeObserver(resize);
+    ro.observe(container);
+    return () => ro.disconnect();
   }, []);
 
   const drawOverlay = useCallback(() => {
@@ -160,7 +301,7 @@ export default function MosaicCanvas(props: Props) {
   }, [viewport, polygons, polyPoints, drawingPolygon, toolMode, cursorPixel]);
 
   useEffect(() => {
-    drawOverlay();
+    requestAnimationFrame(drawOverlay);
   }, [drawOverlay]);
 
   const screenToMosaic = (sx: number, sy: number): Point | null => {
@@ -187,65 +328,9 @@ export default function MosaicCanvas(props: Props) {
 
   const rgbaToPixelValue = (r: number, g: number, b: number): number => {
     const denom = Math.max(1e-6, tempRange[1] - tempRange[0]);
-    const t = estimateTemperatureFromColor(r, g, b, colormap);
+    const t = estimateTemperatureFromColor(r, g, b);
     const normalized = (t - tempRange[0]) / denom;
     return Math.floor(normalized * 16383);
-  };
-
-  const estimateTemperatureFromColor = (r: number, g: number, b: number, cm: ColormapName): number => {
-    const stops: Record<ColormapName, Array<[number, [number, number, number]]>> = {
-      iron: [
-        [0.00, [0, 0, 0]],
-        [0.15, [40, 0, 40]],
-        [0.30, [120, 0, 80]],
-        [0.50, [200, 60, 0]],
-        [0.75, [255, 180, 0]],
-        [1.00, [255, 255, 220]],
-      ],
-      hot: [
-        [0.00, [0, 0, 0]],
-        [0.30, [180, 0, 0]],
-        [0.55, [255, 120, 0]],
-        [0.80, [255, 255, 0]],
-        [1.00, [255, 255, 255]],
-      ],
-      inferno: [
-        [0.00, [0, 0, 4]],
-        [0.15, [31, 12, 72]],
-        [0.30, [85, 15, 109]],
-        [0.45, [136, 34, 106]],
-        [0.60, [186, 54, 85]],
-        [0.80, [227, 89, 51]],
-        [1.00, [252, 255, 164]],
-      ],
-      jet: [
-        [0.00, [0, 0, 128]],
-        [0.125, [0, 0, 255]],
-        [0.25, [0, 128, 255]],
-        [0.375, [0, 255, 255]],
-        [0.50, [0, 255, 128]],
-        [0.625, [0, 255, 0]],
-        [0.75, [128, 255, 0]],
-        [0.875, [255, 255, 0]],
-        [1.00, [255, 0, 0]],
-      ],
-      gray: [
-        [0.0, [0, 0, 0]],
-        [1.0, [255, 255, 255]],
-      ],
-    };
-    const arr = stops[cm] || stops.iron;
-    let bestT = 0.5;
-    let bestDist = Infinity;
-    for (let i = 0; i < arr.length; i++) {
-      const [t, [cr, cg, cb]] = arr[i];
-      const dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestT = t;
-      }
-    }
-    return tempRange[0] + bestT * (tempRange[1] - tempRange[0]);
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -288,7 +373,7 @@ export default function MosaicCanvas(props: Props) {
     setCursorPixel({ x: mp.x, y: mp.y, rgba });
     if (toolMode === 'measure' || toolMode === 'polygon') {
       const pixelVal = rgbaToPixelValue(rgba[0], rgba[1], rgba[2]);
-      const temp = estimateTemperatureFromColor(rgba[0], rgba[1], rgba[2], colormap);
+      const temp = estimateTemperatureFromColor(rgba[0], rgba[1], rgba[2]);
       onCursorTemp({ x: mp.x, y: mp.y, temperature: temp, pixelValue: pixelVal });
     }
   };
@@ -303,7 +388,7 @@ export default function MosaicCanvas(props: Props) {
       let sumT = 0;
       polyPoints.forEach(p => {
         const rgba = readPixelAt(p.x, p.y);
-        const t = estimateTemperatureFromColor(rgba[0], rgba[1], rgba[2], colormap);
+        const t = estimateTemperatureFromColor(rgba[0], rgba[1], rgba[2]);
         sumT += t;
         maxT = Math.max(maxT, t);
       });

@@ -1,7 +1,13 @@
-use nalgebra::{Matrix, Vector2, Vector3, U1, U2, U3, Dyn, VecStorage};
+use nalgebra::{Matrix, Vector2, U2, Dyn, VecStorage};
 
 type Vec2 = Vector2<f64>;
 type Mat2xX = Matrix<f64, U2, Dyn, VecStorage<f64, U2, Dyn>>;
+
+pub const GRID_COLS: usize = 8;
+pub const GRID_ROWS: usize = 6;
+pub const GRID_GRADIENT_THRESHOLD: f32 = 8.0;
+pub const MIN_ACTIVE_GRID_RATIO: f32 = 0.15;
+pub const MAX_KNN_DISTANCE: f32 = 64.0;
 
 #[derive(Debug, Clone, Copy)]
 pub enum FeatureType {
@@ -54,6 +60,86 @@ impl Default for FeatureSet {
     }
 }
 
+pub struct GridAnalysis {
+    pub grid_cols: usize,
+    pub grid_rows: usize,
+    pub cell_w: usize,
+    pub cell_h: usize,
+    pub active_mask: Vec<bool>,
+    pub active_count: usize,
+    pub avg_gradient: f32,
+}
+
+impl GridAnalysis {
+    pub fn is_active(&self, gx: usize, gy: usize) -> bool {
+        if gx >= self.grid_cols || gy >= self.grid_rows { return false; }
+        self.active_mask[gy * self.grid_cols + gx]
+    }
+
+    pub fn active_ratio(&self) -> f32 {
+        let total = self.grid_cols * self.grid_rows;
+        if total == 0 { 0.0 } else { self.active_count as f32 / total as f32 }
+    }
+}
+
+pub fn analyze_grid_gradient(image: &[u16], width: usize, height: usize) -> GridAnalysis {
+    let cols = GRID_COLS.min(width / 16).max(2);
+    let rows = GRID_ROWS.min(height / 16).max(2);
+    let cell_w = width / cols;
+    let cell_h = height / rows;
+    let total = cols * rows;
+    let mut mask = vec![false; total];
+    let mut active = 0usize;
+    let mut sum_grad = 0.0f32;
+    let mut grad_count = 0usize;
+
+    for gy in 0..rows {
+        for gx in 0..cols {
+            let x0 = gx * cell_w + 1;
+            let y0 = gy * cell_h + 1;
+            let x1 = (gx + 1) * cell_w - 1;
+            let y1 = (gy + 1) * cell_h - 1;
+            if x1 <= x0 || y1 <= y0 { continue; }
+
+            let step_x = ((x1 - x0) / 8).max(1);
+            let step_y = ((y1 - y0) / 8).max(1);
+            let mut cell_sum = 0u32;
+            let mut cell_n = 0usize;
+
+            for y in (y0..y1).step_by(step_y) {
+                for x in (x0..x1).step_by(step_x) {
+                    let idx = y * width + x;
+                    let dx = (image[idx + 1] as i32 - image[idx - 1] as i32).abs() as u32;
+                    let dy = (image[idx + width] as i32 - image[idx - width] as i32).abs() as u32;
+                    cell_sum += dx + dy;
+                    cell_n += 1;
+                }
+            }
+
+            if cell_n > 0 {
+                let avg = (cell_sum / cell_n as u32) as f32 / 256.0;
+                sum_grad += avg;
+                grad_count += 1;
+                if avg > GRID_GRADIENT_THRESHOLD {
+                    mask[gy * cols + gx] = true;
+                    active += 1;
+                }
+            }
+        }
+    }
+
+    let avg_grad = if grad_count > 0 { sum_grad / grad_count as f32 } else { 0.0 };
+    GridAnalysis {
+        grid_cols: cols,
+        grid_rows: rows,
+        cell_w,
+        cell_h,
+        active_mask: mask,
+        active_count: active,
+        avg_gradient: avg_grad,
+    }
+}
+
 pub struct FeatureExtractor {
     pub feature_type: FeatureType,
     pub max_features: usize,
@@ -89,68 +175,109 @@ impl FeatureExtractor {
     }
 
     fn orb_detect(&self, image: &[u16], width: usize, height: usize) -> FeatureSet {
-        let mut keypoints = Vec::new();
-        let mut descriptors = Vec::new();
+        let grid = analyze_grid_gradient(image, width, height);
+
+        if grid.active_ratio() < MIN_ACTIVE_GRID_RATIO {
+            return FeatureSet::new();
+        }
+
+        let mut keypoints = Vec::with_capacity(self.max_features);
+        let mut descriptors = Vec::with_capacity(self.max_features);
 
         let grayscale: Vec<u8> = image.iter().map(|&p| (p >> 6) as u8).collect();
         let threshold = self.fast_threshold as u16;
         let border = 16i32;
+        let max_feat_per_cell = (self.max_features / grid.active_count.max(1)).max(20);
 
-        for y in border..(height as i32 - border) {
-            for x in border..(width as i32 - border) {
-                if keypoints.len() >= self.max_features {
-                    break;
+        let circle: [(i32, i32); 16] = [
+            (0, -3), (1, -3), (2, -2), (3, -1), (3, 0), (3, 1), (2, 2), (1, 3),
+            (0, 3), (-1, 3), (-2, 2), (-3, 1), (-3, 0), (-3, -1), (-2, -2), (-1, -3),
+        ];
+
+        for gy in 0..grid.grid_rows {
+            for gx in 0..grid.grid_cols {
+                if !grid.is_active(gx, gy) {
+                    continue;
                 }
-                let idx = (y as usize) * width + (x as usize);
-                let center = grayscale[idx] as i32;
-                let mut count_pos = 0i32;
-                let mut count_neg = 0i32;
 
-                let circle: [(i32, i32); 16] = [
-                    (0, -3), (1, -3), (2, -2), (3, -1), (3, 0), (3, 1), (2, 2), (1, 3),
-                    (0, 3), (-1, 3), (-2, 2), (-3, 1), (-3, 0), (-3, -1), (-2, -2), (-1, -3),
-                ];
+                let x0 = (gx * grid.cell_w) as i32 + border;
+                let y0 = (gy * grid.cell_h) as i32 + border;
+                let x1 = ((gx + 1) * grid.cell_w) as i32 - border;
+                let y1 = ((gy + 1) * grid.cell_h) as i32 - border;
 
-                for &(dx, dy) in &circle {
-                    let px = x + dx;
-                    let py = y + dy;
-                    if px >= 0 && px < width as i32 && py >= 0 && py < height as i32 {
-                        let pidx = (py as usize) * width + (px as usize);
-                        let val = grayscale[pidx] as i32;
-                        if val - center > threshold as i32 {
-                            count_pos += 1;
-                        } else if center - val > threshold as i32 {
-                            count_neg += 1;
+                let mut cell_count = 0usize;
+
+                for y in y0..y1 {
+                    if y < border || y >= height as i32 - border { continue; }
+                    let mut found_in_row = false;
+                    for x in x0..x1 {
+                        if x < border || x >= width as i32 - border { continue; }
+                        if cell_count >= max_feat_per_cell { break; }
+                        if keypoints.len() >= self.max_features { break; }
+
+                        let idx = (y as usize) * width + (x as usize);
+                        let center = grayscale[idx] as i32;
+                        let mut count_pos = 0i32;
+                        let mut count_neg = 0i32;
+
+                        let mut k = 0;
+                        while k < 16 && count_pos < 12 && count_neg < 12 {
+                            let (dx, dy) = circle[k];
+                            let px = x + dx;
+                            let py = y + dy;
+                            if px >= 0 && px < width as i32 && py >= 0 && py < height as i32 {
+                                let pidx = (py as usize) * width + (px as usize);
+                                let val = grayscale[pidx] as i32;
+                                if val - center > threshold as i32 {
+                                    count_pos += 1;
+                                } else if center - val > threshold as i32 {
+                                    count_neg += 1;
+                                }
+                            }
+                            k += 1;
+                        }
+
+                        if count_pos >= 12 || count_neg >= 12 {
+                            let response = (count_pos - count_neg).abs() as f32;
+                            keypoints.push(KeyPoint {
+                                x: x as f32,
+                                y: y as f32,
+                                size: self.patch_size as f32,
+                                angle: 0.0,
+                                response,
+                                octave: 0,
+                                class_id: 0,
+                            });
+
+                            let desc = self.generate_brief_descriptor(&grayscale, width, height, x, y);
+                            descriptors.push(Descriptor {
+                                data: desc,
+                                is_float: false,
+                            });
+                            cell_count += 1;
+                            found_in_row = true;
                         }
                     }
-                }
-
-                if count_pos >= 12 || count_neg >= 12 {
-                    let response = (count_pos - count_neg).abs() as f32;
-                    keypoints.push(KeyPoint {
-                        x: x as f32,
-                        y: y as f32,
-                        size: self.patch_size as f32,
-                        angle: 0.0,
-                        response,
-                        octave: 0,
-                        class_id: 0,
-                    });
-
-                    let desc = self.generate_brief_descriptor(&grayscale, width, height, x, y);
-                    descriptors.push(Descriptor {
-                        data: desc,
-                        is_float: false,
-                    });
+                    if keypoints.len() >= self.max_features { break; }
+                    if found_in_row { continue; }
                 }
             }
+            if keypoints.len() >= self.max_features { break; }
         }
 
-        keypoints.sort_by(|a, b| b.response.partial_cmp(&a.response).unwrap_or(std::cmp::Ordering::Equal));
-        keypoints.truncate(self.max_features);
-        descriptors.truncate(self.max_features);
-
-        FeatureSet { keypoints, descriptors }
+        if keypoints.len() > self.max_features {
+            let mut idx: Vec<usize> = (0..keypoints.len()).collect();
+            idx.sort_by(|&a, &b| keypoints[b].response.partial_cmp(&keypoints[a].response).unwrap_or(std::cmp::Ordering::Equal));
+            let mut sorted_kp = Vec::with_capacity(self.max_features);
+            let mut sorted_desc = Vec::with_capacity(self.max_features);
+            for i in idx.iter().take(self.max_features) {
+                sorted_kp.push(keypoints[*i].clone());
+                sorted_desc.push(descriptors[*i].clone());
+            }
+            FeatureSet { keypoints: sorted_kp, descriptors: sorted_desc }
+        } else {
+            FeatureSet { keypoints, descriptors }
+        }
     }
 
     fn sift_detect(&self, image: &[u16], width: usize, height: usize) -> FeatureSet {
@@ -216,25 +343,57 @@ impl DescriptorMatcher {
     }
 
     pub fn knn_match(&self, query: &FeatureSet, train: &FeatureSet, k: usize) -> Vec<Vec<Match>> {
-        let mut all_matches = Vec::with_capacity(query.descriptors.len());
-        for (qi, qdesc) in query.descriptors.iter().enumerate() {
-            let mut dists: Vec<(usize, f32)> = train
-                .descriptors
+        let qlen = query.descriptors.len();
+        let tlen = train.descriptors.len();
+        if qlen == 0 || tlen == 0 {
+            return Vec::new();
+        }
+
+        let max_dist_sq = MAX_KNN_DISTANCE * MAX_KNN_DISTANCE;
+        let max_query = qlen.min(1500);
+        let step = if qlen > max_query { qlen / max_query } else { 1 };
+        let mut all_matches = Vec::with_capacity(max_query);
+
+        for qi in (0..qlen).step_by(step) {
+            if all_matches.len() >= max_query { break; }
+            let qdesc = &query.descriptors[qi];
+            let qkp = &query.keypoints[qi];
+
+            let mut top_k: Vec<(usize, f32)> = Vec::with_capacity(k + 1);
+            let max_train = tlen.min(1500);
+            let tstep = if tlen > max_train { tlen / max_train } else { 1 };
+
+            for ti in (0..tlen).step_by(tstep) {
+                let tdesc = &train.descriptors[ti];
+                let tkp = &train.keypoints[ti];
+
+                let dx = qkp.x - tkp.x;
+                let dy = qkp.y - tkp.y;
+                if dx * dx + dy * dy > max_dist_sq {
+                    continue;
+                }
+
+                let d = Self::hamming_distance(&qdesc.data, &tdesc.data);
+                if top_k.len() < k {
+                    top_k.push((ti, d));
+                    if top_k.len() == k {
+                        top_k.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                    }
+                } else if d < top_k[k - 1].1 {
+                    top_k[k - 1] = (ti, d);
+                    top_k.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                }
+            }
+
+            let matches: Vec<Match> = top_k
                 .iter()
-                .enumerate()
-                .map(|(ti, tdesc)| (ti, Self::hamming_distance(&qdesc.data, &tdesc.data)))
-                .collect();
-            dists.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-            let top: Vec<Match> = dists
-                .iter()
-                .take(k)
                 .map(|(ti, d)| Match {
                     query_idx: qi,
                     train_idx: *ti,
                     distance: *d,
                 })
                 .collect();
-            all_matches.push(top);
+            all_matches.push(matches);
         }
         all_matches
     }

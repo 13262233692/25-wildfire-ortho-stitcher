@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('stitcherAPI', {
   getFrameMetadata: (sessionId, frameIndex) => nativeModule?.getFrameMetadata(sessionId, frameIndex),
   getMosaicData: (sessionId) => nativeModule?.getMosaicData(sessionId),
   getMosaicImage: (sessionId, colormap) => nativeModule?.getMosaicImage(sessionId, colormap || 'iron'),
+  getMosaicDirtyRect: (sessionId) => nativeModule?.getMosaicDirtyRect(sessionId),
   getSessionStats: (sessionId) => nativeModule?.getSessionStats(sessionId),
   resetMosaic: (sessionId) => nativeModule?.resetMosaic(sessionId),
   pixelToTemperature: (sessionId, pixelValue) => nativeModule?.pixelToTemperature(sessionId, pixelValue),

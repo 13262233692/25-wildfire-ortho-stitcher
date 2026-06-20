@@ -101,6 +101,7 @@ fn process_next_frame(ctx: napi::CallContext) -> Result<napi::JsObject> {
     obj.set_named_property("featureMatches", ctx.env.create_int32(result.feature_matches as i32)?)?;
     obj.set_named_property("inlierRatio", ctx.env.create_double(result.inlier_ratio)?)?;
     obj.set_named_property("message", ctx.env.create_string_from_std(result.message)?)?;
+    obj.set_named_property("skipped", ctx.env.get_boolean(result.skipped))?;
     if let Some(meta) = result.metadata {
         let mut mobj = ctx.env.create_object()?;
         mobj.set_named_property("frameIndex", ctx.env.create_int32(meta.frame_index as i32)?)?;
@@ -199,6 +200,19 @@ fn get_mosaic_image(ctx: napi::CallContext) -> Result<napi::JsObject> {
     obj.set_named_property("height", ctx.env.create_int32(h as i32)?)?;
     obj.set_named_property("minTemp", ctx.env.create_double(min_t)?)?;
     obj.set_named_property("maxTemp", ctx.env.create_double(max_t)?)?;
+    Ok(obj)
+}
+
+#[js_function(1)]
+fn get_mosaic_dirty_rect(ctx: napi::CallContext) -> Result<napi::JsObject> {
+    let session_id = ctx.get::<napi::JsNumber>(0)?.get_int32()? as usize;
+    let manager = get_manager();
+    let (x, y, w, h) = manager.lock().get_mosaic_dirty_rect(session_id);
+    let mut obj = ctx.env.create_object()?;
+    obj.set_named_property("x", ctx.env.create_int32(x)?)?;
+    obj.set_named_property("y", ctx.env.create_int32(y)?)?;
+    obj.set_named_property("width", ctx.env.create_int32(w as i32)?)?;
+    obj.set_named_property("height", ctx.env.create_int32(h as i32)?)?;
     Ok(obj)
 }
 

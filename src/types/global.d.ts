@@ -3,6 +3,9 @@ import type {
   SessionStats,
   StitcherSessionOptions,
   ColormapName,
+  ProcessNextFrameResult,
+  MosaicImageResult,
+  DirtyRect,
 } from './index';
 
 export interface StitcherAPI {
@@ -15,38 +18,14 @@ export interface StitcherAPI {
   openSeqStream: (sessionId: number, filePath: string) => boolean | undefined;
   processNextFrame: (sessionId: number) => ProcessNextFrameResult | undefined;
   getFrameMetadata: (sessionId: number, frameIndex: number) => FrameMetadata | null | undefined;
-  getMosaicData: (sessionId: number) => MosaicDataResult | undefined;
+  getMosaicData: (sessionId: number) => MosaicImageResult | undefined;
   getMosaicImage: (sessionId: number, colormap?: ColormapName) => MosaicImageResult | undefined;
+  getMosaicDirtyRect: (sessionId: number) => DirtyRect | undefined;
   getSessionStats: (sessionId: number) => SessionStats | undefined;
   resetMosaic: (sessionId: number) => void | undefined;
   pixelToTemperature: (sessionId: number, pixelValue: number) => number | undefined;
   setColormapRange: (sessionId: number, minTemp: number, maxTemp: number) => void | undefined;
   exportMosaic: (sessionId: number, filePath: string, format?: string) => boolean | undefined;
-}
-
-export interface ProcessNextFrameResult {
-  success: boolean;
-  frameIndex: number;
-  featureMatches: number;
-  inlierRatio: number;
-  message: string;
-  metadata?: FrameMetadata;
-}
-
-export interface MosaicDataResult {
-  width: number;
-  height: number;
-  data: Uint8Array;
-  minTemp: number;
-  maxTemp: number;
-}
-
-export interface MosaicImageResult {
-  width: number;
-  height: number;
-  data: Uint8Array;
-  minTemp: number;
-  maxTemp: number;
 }
 
 declare global {

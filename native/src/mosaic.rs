@@ -126,6 +126,18 @@ impl Mosaic {
     pub fn get_rgba(&self, colormap_name: &str, range_min: f64, range_max: f64) -> Vec<u8> {
         let total = self.width * self.height;
         let mut rgba = vec![0u8; total * 4];
+        self.fill_rgba(&mut rgba, colormap_name, range_min, range_max);
+        rgba
+    }
+
+    pub fn get_rgba_into(&self, out: &mut [u8], colormap_name: &str, range_min: f64, range_max: f64) {
+        self.fill_rgba(out, colormap_name, range_min, range_max);
+    }
+
+    fn fill_rgba(&self, out: &mut [u8], colormap_name: &str, range_min: f64, range_max: f64) {
+        let total = self.width * self.height;
+        let out_len = total * 4;
+        if out.len() < out_len { return; }
         let map_fn = colormap::get_colormap(colormap_name);
 
         let min_v = range_min;
@@ -134,19 +146,19 @@ impl Mosaic {
 
         for i in 0..total {
             let val = self.buffer[i];
+            let base = i * 4;
             if self.weight[i] <= 0.0 {
-                rgba[i * 4 + 3] = 0;
+                out[base + 3] = 0;
                 continue;
             }
             let normalized = ((val as f64 / 16383.0) * 600.0 - min_v) / denom;
             let t = normalized.clamp(0.0, 1.0);
             let (r, g, b) = map_fn(t);
-            rgba[i * 4] = r;
-            rgba[i * 4 + 1] = g;
-            rgba[i * 4 + 2] = b;
-            rgba[i * 4 + 3] = 255;
+            out[base] = r;
+            out[base + 1] = g;
+            out[base + 2] = b;
+            out[base + 3] = 255;
         }
-        rgba
     }
 
     pub fn get_raw_bytes(&self) -> Vec<u8> {
@@ -155,6 +167,19 @@ impl Mosaic {
             out.extend_from_slice(&p.to_le_bytes());
         }
         out
+    }
+
+    pub fn get_raw_bytes_into<'a>(&self, out: &'a mut [u8]) -> &'a [u8] {
+        let need = self.buffer.len() * 2;
+        if out.len() < need {
+            return &out[..0];
+        }
+        for (i, &p) in self.buffer.iter().enumerate() {
+            let bytes = p.to_le_bytes();
+            out[i * 2] = bytes[0];
+            out[i * 2 + 1] = bytes[1];
+        }
+        &out[..need]
     }
 
     pub fn reset(&mut self) {

@@ -62,6 +62,31 @@ export interface TemperatureReading {
 
 export type ColormapName = 'iron' | 'hot' | 'inferno' | 'jet' | 'gray';
 
+export interface ProcessNextFrameResult {
+  success: boolean;
+  frameIndex: number;
+  featureMatches: number;
+  inlierRatio: number;
+  message: string;
+  skipped: boolean;
+  metadata?: FrameMetadata;
+}
+
+export interface MosaicImageResult {
+  width: number;
+  height: number;
+  data: Uint8Array;
+  minTemp: number;
+  maxTemp: number;
+}
+
+export interface DirtyRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface StitcherSessionOptions {
   featureType?: 'orb' | 'sift';
   maxFeatures?: number;

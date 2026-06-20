@@ -13,7 +13,7 @@ import type {
 } from './types';
 import './styles/App.css';
 
-type ToolMode = 'pan' | 'measure' | 'polygon';
+export type ToolMode = 'pan' | 'measure' | 'polygon';
 
 export default function App() {
   const [sessionId, setSessionId] = useState<number | null>(null);
@@ -33,8 +33,10 @@ export default function App() {
   const [hasNative, setHasNative] = useState(true);
   const [mosaicVersion, setMosaicVersion] = useState(0);
 
-  const playIntervalRef = useRef<number | null>(null);
+  const playRafRef = useRef<number | null>(null);
   const statsIntervalRef = useRef<number | null>(null);
+  const lastFrameTimeRef = useRef(0);
+  const minFrameIntervalRef = useRef(80);
 
   useEffect(() => {
     const api = getStitcherAPI();
@@ -98,18 +100,46 @@ export default function App() {
 
   useEffect(() => {
     if (!isPlaying) {
-      if (playIntervalRef.current) {
-        clearInterval(playIntervalRef.current);
-        playIntervalRef.current = null;
+      if (playRafRef.current !== null) {
+        cancelAnimationFrame(playRafRef.current);
+        playRafRef.current = null;
       }
       return;
     }
-    playIntervalRef.current = window.setInterval(() => {
-      const ok = processOneFrame();
-      if (ok === false) setIsPlaying(false);
-    }, 80);
+
+    const tick = () => {
+      const now = performance.now();
+      const elapsed = now - lastFrameTimeRef.current;
+
+      if (elapsed >= minFrameIntervalRef.current) {
+        const t0 = performance.now();
+        const ok = processOneFrame();
+        const processTime = performance.now() - t0;
+
+        if (ok === false) {
+          setIsPlaying(false);
+          return;
+        }
+
+        if (processTime > 100) {
+          minFrameIntervalRef.current = Math.min(500, minFrameIntervalRef.current + 20);
+        } else if (processTime < 30) {
+          minFrameIntervalRef.current = Math.max(40, minFrameIntervalRef.current - 5);
+        }
+
+        lastFrameTimeRef.current = now;
+      }
+
+      playRafRef.current = requestAnimationFrame(tick);
+    };
+
+    playRafRef.current = requestAnimationFrame(tick);
+
     return () => {
-      if (playIntervalRef.current) clearInterval(playIntervalRef.current);
+      if (playRafRef.current !== null) {
+        cancelAnimationFrame(playRafRef.current);
+        playRafRef.current = null;
+      }
     };
   }, [isPlaying, processOneFrame]);
 

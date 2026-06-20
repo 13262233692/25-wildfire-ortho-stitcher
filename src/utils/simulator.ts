@@ -195,9 +195,9 @@ export const simStitcherAPI = {
 
   processNextFrame: (id: number): ProcessNextFrameResult => {
     const s = sessions.get(id);
-    if (!s) return { success: false, frameIndex: -1, featureMatches: 0, inlierRatio: 0, message: 'No session' };
+    if (!s) return { success: false, frameIndex: -1, featureMatches: 0, inlierRatio: 0, message: 'No session', skipped: false };
     if (s.processed >= s.total) {
-      return { success: false, frameIndex: s.processed, featureMatches: 0, inlierRatio: 0, message: 'No more frames' };
+      return { success: false, frameIndex: s.processed, featureMatches: 0, inlierRatio: 0, message: 'No more frames', skipped: false };
     }
     const idx = s.processed;
     const { meta } = generateSyntheticFrame(idx, 320, 256);
@@ -205,12 +205,14 @@ export const simStitcherAPI = {
     s.processed++;
     s.mosaicW = 640 + Math.floor(idx * 1.5);
     s.mosaicH = 512 + Math.floor(idx * 1.2);
+    const skipped = Math.random() < 0.15;
     return {
       success: true,
       frameIndex: idx,
-      featureMatches: 80 + Math.floor(Math.random() * 120),
-      inlierRatio: 0.6 + Math.random() * 0.35,
-      message: 'OK',
+      featureMatches: skipped ? 0 : 80 + Math.floor(Math.random() * 120),
+      inlierRatio: skipped ? 0 : 0.6 + Math.random() * 0.35,
+      message: skipped ? 'Skipped (low texture)' : 'OK',
+      skipped,
       metadata: meta,
     };
   },
@@ -246,6 +248,17 @@ export const simStitcherAPI = {
       data: new Uint8Array(rgba.buffer),
       minTemp: s.minTemp,
       maxTemp: s.maxTemp,
+    };
+  },
+
+  getMosaicDirtyRect: (id: number) => {
+    const s = sessions.get(id);
+    if (!s) return { x: 0, y: 0, width: 0, height: 0 };
+    return {
+      x: Math.max(0, s.mosaicW - 200),
+      y: Math.max(0, s.mosaicH - 150),
+      width: 200,
+      height: 150,
     };
   },
 
