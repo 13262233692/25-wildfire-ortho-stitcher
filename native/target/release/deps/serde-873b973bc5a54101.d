@@ -1,0 +1,14 @@
+D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\deps\serde-873b973bc5a54101.d: C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\lib.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\integer128.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\mod.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\de.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\ser.rs D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\build\serde-666c3ca4e3517dd2\out/private.rs
+
+D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\deps\libserde-873b973bc5a54101.rlib: C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\lib.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\integer128.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\mod.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\de.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\ser.rs D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\build\serde-666c3ca4e3517dd2\out/private.rs
+
+D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\deps\libserde-873b973bc5a54101.rmeta: C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\lib.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\integer128.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\mod.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\de.rs C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\ser.rs D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\build\serde-666c3ca4e3517dd2\out/private.rs
+
+C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\lib.rs:
+C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\integer128.rs:
+C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\mod.rs:
+C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\de.rs:
+C:\Users\ZhuanZ\.cargo\registry\src\mirrors.aliyun.com-0671735e7cc7f5e7\serde-1.0.228\src\private\ser.rs:
+D:\SOLO-0619-3\25-wildfire-ortho-stitcher\native\target\release\build\serde-666c3ca4e3517dd2\out/private.rs:
+
+# env-dep:OUT_DIR=D:\\SOLO-0619-3\\25-wildfire-ortho-stitcher\\native\\target\\release\\build\\serde-666c3ca4e3517dd2\\out

@@ -1,0 +1,27 @@
+[package]
+name = "wildfire_stitcher"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "wildfire_stitcher"
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2.16", default-features = false, features = ["napi8", "compat-mode", "serde-json"] }
+napi-derive = "2.16"
+nalgebra = { version = "0.32", features = ["serde"] }
+rand = "0.8"
+image = { version = "0.24", default-features = false, features = ["png", "tiff"] }
+byteorder = "1.5"
+parking_lot = "0.12"
+once_cell = "1.19"
+
+[build-dependencies]
+napi-build = "2.1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
