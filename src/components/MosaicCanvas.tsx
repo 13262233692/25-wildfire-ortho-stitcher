@@ -5,6 +5,7 @@ import type {
   ColormapName,
   TemperatureReading,
   Point,
+  FireSpreadResult,
 } from '../types';
 import type { ToolMode } from '../App';
 import '../styles/MosaicCanvas.css';
@@ -19,12 +20,13 @@ interface Props {
   onCursorTemp: (t: TemperatureReading | null) => void;
   mosaicVersion: number;
   tempRange: [number, number];
+  spreadResult: FireSpreadResult | null;
 }
 
 export default function MosaicCanvas(props: Props) {
   const {
     sessionId, colormap, toolMode, polygons, drawingPolygon,
-    onPolygonComplete, onCursorTemp, mosaicVersion, tempRange,
+    onPolygonComplete, onCursorTemp, mosaicVersion, tempRange, spreadResult,
   } = props;
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -298,11 +300,82 @@ export default function MosaicCanvas(props: Props) {
       ctx.stroke();
       ctx.restore();
     }
-  }, [viewport, polygons, polyPoints, drawingPolygon, toolMode, cursorPixel]);
+
+    if (spreadResult && spreadResult.snapshots.length > 0) {
+      ctx.save();
+      ctx.translate(viewport.offsetX, viewport.offsetY);
+      ctx.scale(viewport.scale, viewport.scale);
+
+      const blinkPhase = (Date.now() / 500) % 2 < 1;
+      const lastSnap = spreadResult.snapshots[spreadResult.snapshots.length - 1];
+
+      for (let si = 0; si < spreadResult.snapshots.length; si++) {
+        const snap = spreadResult.snapshots[si];
+        if (snap.vertices.length < 3) continue;
+        const isLast = si === spreadResult.snapshots.length - 1;
+        const t = snap.elapsedMinutes / (spreadResult.snapshots[spreadResult.snapshots.length - 1]?.elapsedMinutes || 1);
+        const alpha = 0.15 + t * 0.25;
+
+        ctx.beginPath();
+        ctx.moveTo(snap.vertices[0].x, snap.vertices[0].y);
+        for (let vi = 1; vi < snap.vertices.length; vi++) {
+          ctx.lineTo(snap.vertices[vi].x, snap.vertices[vi].y);
+        }
+        ctx.closePath();
+
+        if (!isLast) {
+          ctx.strokeStyle = `rgba(255, 140, 0, ${alpha})`;
+          ctx.lineWidth = 1.5 / viewport.scale;
+          ctx.setLineDash([4 / viewport.scale, 4 / viewport.scale]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = `rgba(255, 80, 0, ${alpha * 0.15})`;
+          ctx.fill();
+        }
+      }
+
+      if (lastSnap.vertices.length >= 3) {
+        ctx.beginPath();
+        ctx.moveTo(lastSnap.vertices[0].x, lastSnap.vertices[0].y);
+        for (let vi = 1; vi < lastSnap.vertices.length; vi++) {
+          ctx.lineTo(lastSnap.vertices[vi].x, lastSnap.vertices[vi].y);
+        }
+        ctx.closePath();
+
+        const glowColor = blinkPhase ? 'rgba(255, 100, 0, 0.12)' : 'rgba(255, 140, 0, 0.08)';
+        ctx.fillStyle = glowColor;
+        ctx.fill();
+
+        ctx.strokeStyle = blinkPhase ? '#ff6400' : '#ff8c00';
+        ctx.lineWidth = 3 / viewport.scale;
+        ctx.setLineDash([8 / viewport.scale, 6 / viewport.scale]);
+        ctx.lineDashOffset = (Date.now() / 80) % 14;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = blinkPhase ? 'rgba(255, 200, 100, 0.6)' : 'rgba(255, 180, 80, 0.4)';
+        ctx.lineWidth = 1 / viewport.scale;
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }, [viewport, polygons, polyPoints, drawingPolygon, toolMode, cursorPixel, spreadResult]);
 
   useEffect(() => {
-    requestAnimationFrame(drawOverlay);
-  }, [drawOverlay]);
+    if (!spreadResult || spreadResult.snapshots.length === 0) {
+      requestAnimationFrame(drawOverlay);
+      return;
+    }
+    let rafId: number;
+    const animate = () => {
+      drawOverlay();
+      rafId = requestAnimationFrame(animate);
+    };
+    rafId = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(rafId);
+  }, [drawOverlay, spreadResult]);
 
   const screenToMosaic = (sx: number, sy: number): Point | null => {
     const container = containerRef.current;

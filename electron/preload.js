@@ -39,4 +39,7 @@ contextBridge.exposeInMainWorld('stitcherAPI', {
     nativeModule?.setColormapRange(sessionId, minTemp, maxTemp),
   exportMosaic: (sessionId, filePath, format) =>
     nativeModule?.exportMosaic(sessionId, filePath, format || 'png'),
+
+  getFuelModels: () => nativeModule?.getFuelModels() || [],
+  runFireSpread: (params) => nativeModule?.runFireSpread(params),
 });

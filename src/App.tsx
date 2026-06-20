@@ -3,6 +3,7 @@ import Toolbar from './components/Toolbar';
 import MosaicCanvas from './components/MosaicCanvas';
 import SidePanel from './components/SidePanel';
 import TemperatureBar from './components/TemperatureBar';
+import FireSpreadPanel from './components/FireSpreadPanel';
 import { getStitcherAPI } from './utils/api';
 import type {
   FrameMetadata,
@@ -10,6 +11,8 @@ import type {
   FirePolygon,
   ColormapName,
   TemperatureReading,
+  FireSpreadResult,
+  SpreadWarning,
 } from './types';
 import './styles/App.css';
 
@@ -32,6 +35,10 @@ export default function App() {
   const [cursorTemp, setCursorTemp] = useState<TemperatureReading | null>(null);
   const [hasNative, setHasNative] = useState(true);
   const [mosaicVersion, setMosaicVersion] = useState(0);
+  const [spreadResult, setSpreadResult] = useState<FireSpreadResult | null>(null);
+  const [spreadWarnings, setSpreadWarnings] = useState<SpreadWarning[]>([]);
+  const [showWarningModal, setShowWarningModal] = useState(false);
+  const [dismissedWarnings, setDismissedWarnings] = useState<Set<string>>(new Set());
 
   const playRafRef = useRef<number | null>(null);
   const statsIntervalRef = useRef<number | null>(null);
@@ -72,6 +79,15 @@ export default function App() {
     const api = getStitcherAPI();
     api.setColormapRange(sessionId, tempRange[0], tempRange[1]);
   }, [sessionId, tempRange]);
+
+  useEffect(() => {
+    const criticalWarnings = spreadWarnings.filter(
+      w => w.severity === 'critical' && !dismissedWarnings.has(w.facilityId)
+    );
+    if (criticalWarnings.length > 0) {
+      setShowWarningModal(true);
+    }
+  }, [spreadWarnings, dismissedWarnings]);
 
   const openSeqFile = useCallback(async () => {
     if (sessionId === null) return;
@@ -151,6 +167,9 @@ export default function App() {
     setPolygons([]);
     setMosaicVersion(v => v + 1);
     setIsPlaying(false);
+    setSpreadResult(null);
+    setSpreadWarnings([]);
+    setDismissedWarnings(new Set());
   }, [sessionId]);
 
   const exportImage = useCallback(async () => {
@@ -170,6 +189,30 @@ export default function App() {
   const handleDeletePolygon = useCallback((id: string) => {
     setPolygons(prev => prev.filter(p => p.id !== id));
   }, []);
+
+  const handleSpreadResult = useCallback((result: FireSpreadResult | null) => {
+    setSpreadResult(result);
+  }, []);
+
+  const handleWarnings = useCallback((warnings: SpreadWarning[]) => {
+    setSpreadWarnings(warnings);
+  }, []);
+
+  const handleDismissWarning = useCallback(() => {
+    const criticalIds = spreadWarnings
+      .filter(w => w.severity === 'critical')
+      .map(w => w.facilityId);
+    setDismissedWarnings(prev => {
+      const next = new Set(prev);
+      criticalIds.forEach(id => next.add(id));
+      return next;
+    });
+    setShowWarningModal(false);
+  }, [spreadWarnings]);
+
+  const fireFrontPoints = polygons
+    .filter(p => p.label.startsWith('火线'))
+    .flatMap(p => p.points);
 
   return (
     <div className="app-root">
@@ -211,6 +254,7 @@ export default function App() {
             onCursorTemp={setCursorTemp}
             mosaicVersion={mosaicVersion}
             tempRange={tempRange}
+            spreadResult={spreadResult}
           />
           <TemperatureBar
             minTemp={tempRange[0]}
@@ -218,6 +262,12 @@ export default function App() {
             colormap={colormap}
             onRangeChange={(min, max) => setTempRange([min, max])}
             cursorTemp={cursorTemp}
+          />
+          <FireSpreadPanel
+            sessionId={sessionId}
+            fireFrontPoints={fireFrontPoints}
+            onSpreadResult={handleSpreadResult}
+            onWarnings={handleWarnings}
           />
         </section>
 
@@ -229,6 +279,36 @@ export default function App() {
           toolMode={toolMode}
         />
       </main>
+
+      {showWarningModal && (
+        <div className="warning-modal-overlay" onClick={handleDismissWarning}>
+          <div className="warning-modal" onClick={e => e.stopPropagation()}>
+            <div className="warning-modal-title">
+              ⚠️ 火势蔓延预警
+            </div>
+            <div className="warning-modal-list">
+              {spreadWarnings
+                .filter(w => w.severity === 'critical' && !dismissedWarnings.has(w.facilityId))
+                .map((w, i) => (
+                  <div key={i} className={`warning-modal-item ${w.severity}`}>
+                    <div>
+                      <div className="warning-modal-facility">
+                        {w.severity === 'critical' ? '🔴' : w.severity === 'high' ? '🟠' : '🟡'}
+                        {' '}{w.facilityName}
+                      </div>
+                      <div className="warning-modal-detail">
+                        类型: {w.facilityType} | 距火线: {w.distance.toFixed(0)}m | 预计 {w.etaMinutes.toFixed(0)} 分钟到达
+                      </div>
+                    </div>
+                  </div>
+                ))}
+            </div>
+            <button className="warning-modal-close" onClick={handleDismissWarning}>
+              我已知晓
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

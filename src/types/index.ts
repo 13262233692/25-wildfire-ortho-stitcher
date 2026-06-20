@@ -94,3 +94,76 @@ export interface StitcherSessionOptions {
   ransacThreshold?: number;
   mosaicTileSize?: number;
 }
+
+export interface FuelModelEntry {
+  id: number;
+  name: string;
+  depth: number;
+}
+
+export interface FireSpreadParams {
+  fuelModelId: number;
+  windSpeed: number;
+  windDirection: number;
+  slope: number;
+  slopeAspect: number;
+  m1: number;
+  m10: number;
+  m100: number;
+  mlh: number;
+  mlw: number;
+  forecastMinutes: number;
+  timeStep: number;
+  fireFrontPoints: Array<{ x: number; y: number }>;
+  facilities: Array<{
+    id: string;
+    name: string;
+    x: number;
+    y: number;
+    type: string;
+    warningRadius: number;
+  }>;
+}
+
+export interface RothermelResult {
+  ros: number;
+  rosMax: number;
+  rosBack: number;
+  flameLength: number;
+  firelineIntensity: number;
+  spreadDirection: number;
+  reactionIntensity: number;
+}
+
+export interface SpreadSnapshot {
+  elapsedMinutes: number;
+  maxRos: number;
+  avgRos: number;
+  areaHectares: number;
+  vertices: Array<{ x: number; y: number }>;
+  warnings: SpreadWarning[];
+}
+
+export interface SpreadWarning {
+  facilityId: string;
+  facilityName: string;
+  facilityType: string;
+  distance: number;
+  etaMinutes: number;
+  severity: 'critical' | 'high' | 'moderate';
+}
+
+export interface FireSpreadResult {
+  rothermel: RothermelResult;
+  snapshots: SpreadSnapshot[];
+  warnings: SpreadWarning[];
+}
+
+export interface CriticalFacilityInput {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  type: string;
+  warningRadius: number;
+}

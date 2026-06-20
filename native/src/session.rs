@@ -1,4 +1,4 @@
-use crate::colormap::{self, pixel_to_temperature_calibrated};
+use crate::colormap::pixel_to_temperature_calibrated;
 use crate::features::{
     self, DescriptorMatcher, FeatureExtractor, FeatureSet, FeatureType,
     matches_to_points, GridAnalysis,

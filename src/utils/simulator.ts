@@ -5,6 +5,11 @@ import type {
   ColormapName,
   ProcessNextFrameResult,
   MosaicImageResult,
+  FuelModelEntry,
+  FireSpreadParams,
+  FireSpreadResult,
+  RothermelResult,
+  SpreadSnapshot,
 } from '../types';
 
 interface SimSession {
@@ -306,4 +311,127 @@ export const simStitcherAPI = {
   exportMosaic: (_id: number, _path: string, _format?: string): boolean => {
     return true;
   },
+
+  getFuelModels: (): FuelModelEntry[] => {
+    return [
+      { id: 1, name: '短草草原', depth: 0.305 },
+      { id: 2, name: '稀疏灌木', depth: 0.305 },
+      { id: 3, name: '茂密高草', depth: 0.762 },
+      { id: 4, name: '灌木丛', depth: 1.829 },
+      { id: 5, name: '灌木/针叶混合', depth: 0.610 },
+      { id: 6, name: '针叶落叶层', depth: 0.076 },
+      { id: 7, name: '针叶枯枝层', depth: 0.076 },
+      { id: 8, name: '密实落叶层', depth: 0.076 },
+      { id: 9, name: '硬木落叶层', depth: 0.076 },
+      { id: 10, name: '针叶/灌木混交林', depth: 0.305 },
+      { id: 11, name: '采伐迹地轻', depth: 0.305 },
+      { id: 12, name: '采伐迹地中', depth: 0.711 },
+      { id: 13, name: '采伐迹地重', depth: 0.711 },
+    ];
+  },
+
+  runFireSpread: (params: FireSpreadParams): FireSpreadResult => {
+    const baseRos = 0.5 + params.windSpeed * 0.15;
+    const windRad = params.windDirection * Math.PI / 180;
+    const slopeRad = params.slopeAspect * Math.PI / 180;
+
+    const rothermel: RothermelResult = {
+      ros: baseRos,
+      rosMax: baseRos * 1.3,
+      rosBack: baseRos * 0.15,
+      flameLength: 0.5 + baseRos * 0.8,
+      firelineIntensity: baseRos * 250,
+      spreadDirection: params.windDirection,
+      reactionIntensity: baseRos * 100,
+    };
+
+    const snapshots: SpreadSnapshot[] = [];
+    const nVerts = 36;
+    const dt = params.timeStep;
+    const steps = Math.ceil(params.forecastMinutes / dt);
+    const firePoints = params.fireFrontPoints.length > 0 ? params.fireFrontPoints : [{ x: 320, y: 256 }];
+
+    for (let s = 0; s <= steps; s++) {
+      const t = s * dt;
+      if (t > params.forecastMinutes) break;
+      if (s % 5 !== 0 && t < params.forecastMinutes) continue;
+
+      const cx = firePoints.reduce((a, p) => a + p.x, 0) / firePoints.length;
+      const cy = firePoints.reduce((a, p) => a + p.y, 0) / firePoints.length;
+      const headDist = baseRos * t * 60;
+
+      const vertices: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < nVerts; i++) {
+        const angle = 2 * Math.PI * i / nVerts;
+        const cosDiff = Math.cos(angle - windRad);
+        const windFactor = cosDiff > 0
+          ? 1 + (rothermel.rosMax / rothermel.rosBack - 1) * cosDiff
+          : 1 - (1 - rothermel.rosBack / rothermel.ros) * Math.abs(cosDiff);
+        const cosSlope = Math.cos(angle - slopeRad);
+        const slopeFactor = cosSlope > 0 && params.slope > 0
+          ? 1 + 2 * Math.tan(params.slope * Math.PI / 180) * cosSlope
+          : 1;
+        const r = headDist * windFactor * slopeFactor;
+        vertices.push({
+          x: cx + r * Math.cos(angle),
+          y: cy + r * Math.sin(angle),
+        });
+      }
+
+      const area = Math.abs(vertices.reduce((sum, v, i) => {
+        const next = vertices[(i + 1) % vertices.length];
+        return sum + v.x * next.y - next.x * v.y;
+      }, 0)) / 2 / 10000;
+
+      const warnings = params.facilities
+        .filter(f => {
+          const dx = f.x - cx;
+          const dy = f.y - cy;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          return dist < f.warningRadius + headDist;
+        })
+        .map(f => {
+          const dx = f.x - cx;
+          const dy = f.y - cy;
+          const dist = Math.sqrt(dx * dx + dy * dy) - headDist;
+          const eta = dist > 0 ? dist / (baseRos * 60) : 0;
+          const severity: 'critical' | 'high' | 'moderate' = dist < f.warningRadius * 0.3 ? 'critical' : dist < f.warningRadius * 0.6 ? 'high' : 'moderate';
+          return {
+            facilityId: f.id,
+            facilityName: f.name,
+            facilityType: f.type,
+            distance: Math.max(0, dist),
+            etaMinutes: eta,
+            severity,
+          };
+        });
+
+      snapshots.push({
+        elapsedMinutes: t,
+        maxRos: baseRos * 1.3 * windFactor_max(windRad, nVerts),
+        avgRos: baseRos,
+        areaHectares: area,
+        vertices,
+        warnings,
+      });
+    }
+
+    const allWarnings = snapshots.flatMap(s => s.warnings);
+    const uniqueWarnings = Array.from(
+      new Map(allWarnings.map(w => [w.facilityId + ':' + w.severity, w])).values()
+    ).sort((a, b) => a.distance - b.distance);
+
+    return { rothermel, snapshots, warnings: uniqueWarnings };
+  },
 };
+
+function windFactor_max(windRad: number, nVerts: number): number {
+  let maxF = 0;
+  for (let i = 0; i < nVerts; i++) {
+    const angle = 2 * Math.PI * i / nVerts;
+    const cosDiff = Math.cos(angle - windRad);
+    const f = cosDiff > 0 ? 1 + 1.5 * cosDiff : 1;
+    if (f > maxF) maxF = f;
+  }
+  return maxF;
+}

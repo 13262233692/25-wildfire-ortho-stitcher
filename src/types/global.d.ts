@@ -6,6 +6,9 @@ import type {
   ProcessNextFrameResult,
   MosaicImageResult,
   DirtyRect,
+  FuelModelEntry,
+  FireSpreadParams,
+  FireSpreadResult,
 } from './index';
 
 export interface StitcherAPI {
@@ -26,6 +29,9 @@ export interface StitcherAPI {
   pixelToTemperature: (sessionId: number, pixelValue: number) => number | undefined;
   setColormapRange: (sessionId: number, minTemp: number, maxTemp: number) => void | undefined;
   exportMosaic: (sessionId: number, filePath: string, format?: string) => boolean | undefined;
+
+  getFuelModels: () => FuelModelEntry[];
+  runFireSpread: (params: FireSpreadParams) => FireSpreadResult;
 }
 
 declare global {
